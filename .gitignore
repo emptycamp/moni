@@ -1,0 +1,12 @@
+# Build output
+bin/
+obj/
+
+# Local presets / rules created at runtime next to the exe
+*.moni.json
+.moni-defaults.json
+
+# IDE
+.vs/
+.idea/
+*.user

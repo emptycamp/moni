@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Use cases: orchestrates the domain through its ports. Depends on Domain only. -->
+  <ItemGroup>
+    <ProjectReference Include="../Moni.Domain/Moni.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

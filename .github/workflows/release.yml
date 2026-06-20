@@ -55,12 +55,12 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Build release binary
-        run: dotnet publish src/moni.csproj -c Release -r win-x64
+        run: dotnet publish src/Moni.Cli/Moni.Cli.csproj -c Release -r win-x64
 
       - name: Upload ${{ env.BINARY_NAME }} to release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.release.outputs.tag }}
-          files: src/bin/Release/net10.0/win-x64/publish/${{ env.BINARY_NAME }}
+          files: src/Moni.Cli/bin/Release/net10.0/win-x64/publish/${{ env.BINARY_NAME }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

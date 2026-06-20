@@ -11,8 +11,8 @@ Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) an
 "Desktop development with C++" workload ([AOT prerequisites](https://aka.ms/nativeaot-prerequisites)).
 
 ```powershell
-dotnet publish src/moni.csproj -c Release -r win-x64
-# -> src\bin\Release\net10.0\win-x64\publish\moni.exe  (single ~2-3 MB self-contained exe)
+dotnet publish src/Moni.Cli/Moni.Cli.csproj -c Release -r win-x64
+# -> src\Moni.Cli\bin\Release\net10.0\win-x64\publish\moni.exe  (single ~2-3 MB self-contained exe)
 ```
 
 Presets are saved next to `moni.exe`, so keep it somewhere writable.
@@ -40,3 +40,20 @@ Setting a new rule overwrites the previous one.
 
 Configure your displays in Settings → Display first, then `moni snapshot <name>`. Applying a preset
 disables every monitor not in it, and skips (with a warning) any preset monitor that isn't connected.
+
+Set `MONI_DEBUG=1` to trace the underlying display calls (handy when an operation fails).
+
+## Architecture
+
+The solution follows a layered (onion) architecture; dependencies point inward only:
+
+| Project | Role | Depends on |
+| --- | --- | --- |
+| `Moni.Domain` | Entities, value objects, domain rules, and the ports (`IDisplayService`, `IProfileStore`) | — |
+| `Moni.Application` | Use-case services holding all orchestration/validation logic | Domain |
+| `Moni.Infrastructure` | Adapters implementing the ports: Windows CCD API, JSON file storage | Domain |
+| `Moni.Cli` | Presentation + composition root: command-line parsing, output, DI wiring | all of the above |
+
+Commands stay thin: each parses its arguments, calls one application service, and writes the result
+to the console. `Moni.Domain` and `Moni.Application` are platform-neutral; only the Windows-specific
+code lives in `Moni.Infrastructure`.

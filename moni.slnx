@@ -1,3 +1,6 @@
 <Solution>
-  <Project Path="src/moni.csproj" />
+  <Project Path="src/Moni.Domain/Moni.Domain.csproj" />
+  <Project Path="src/Moni.Application/Moni.Application.csproj" />
+  <Project Path="src/Moni.Infrastructure/Moni.Infrastructure.csproj" />
+  <Project Path="src/Moni.Cli/Moni.Cli.csproj" />
 </Solution>

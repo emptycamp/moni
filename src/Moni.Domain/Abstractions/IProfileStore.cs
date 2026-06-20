@@ -15,4 +15,6 @@ public interface IProfileStore
     void SaveDefault(DefaultRule rule);
 
     DefaultRule? LoadDefault();
+
+    bool DeleteDefault();
 }

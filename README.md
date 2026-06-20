@@ -30,6 +30,7 @@ moni toggle 1 3 4      # flip monitors 1, 3, 4 on/off (ids from 'moni list'),
 
 moni default count:<6 work solo   # set rule: if fewer than 6 monitors connected -> work, else solo
 moni default                      # evaluate that rule and apply the chosen preset
+moni default remove               # delete the default rule and its startup task
 
 moni --help                       # auto-generated command/usage reference
 ```
@@ -37,6 +38,12 @@ moni --help                       # auto-generated command/usage reference
 The default rule takes `<key>:<condition> <true_profile> <false_profile>`. Only the `count` key is
 supported (connected monitors, disabled included); conditions use `<`, `<=`, `>`, `>=`, `=`, `!=`.
 Setting a new rule overwrites the previous one.
+
+Setting a default rule also registers a Windows Task Scheduler entry that runs `moni default` at
+system startup (no login required), so the rule is re-applied after every boot; it waits ~30 s first
+to let all monitors enumerate. Re-running `moni default …` updates the same entry rather than adding
+another, and `moni default remove` deletes it. Because the task runs as the SYSTEM account, these
+commands need administrator rights and raise a UAC elevation prompt when you are not already elevated.
 
 Configure your displays in Settings → Display first, then `moni snapshot <name>`. Applying a preset
 disables every monitor not in it, and skips (with a warning) any preset monitor that isn't connected.

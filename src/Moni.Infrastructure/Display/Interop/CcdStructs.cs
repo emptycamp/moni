@@ -130,3 +130,12 @@ internal unsafe struct DISPLAYCONFIG_TARGET_DEVICE_NAME
     public fixed ushort monitorFriendlyDeviceName[64];
     public fixed ushort monitorDevicePath[128];
 }
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct DISPLAYCONFIG_TARGET_PREFERRED_MODE
+{
+    public DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+    public uint width;
+    public uint height;
+    public DISPLAYCONFIG_TARGET_MODE targetMode;
+}

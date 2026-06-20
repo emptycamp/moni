@@ -64,10 +64,26 @@ public sealed unsafe class WindowsDisplayService : IDisplayService
         var (paths, _) = Query(QDC_ALL_PATHS);
         int n = paths.Length;
 
+        // Each path's monitor device path is the key we match a wanted monitor against. QDC_ALL_PATHS
+        // lists many paths per target, so resolve the name once per target and skip unavailable ones.
         var keys = new string?[n];
+        var nameByTarget = new Dictionary<(uint, int, uint), string?>();
         for (int i = 0; i < n; i++)
-            keys[i] = TryGetTargetName(paths[i].targetInfo.adapterId, paths[i].targetInfo.id, out var nm)
-                ? nm.DevicePath : null;
+        {
+            if (paths[i].targetInfo.targetAvailable == 0) continue;
+
+            var target = Key(paths[i].targetInfo.adapterId, paths[i].targetInfo.id);
+            if (!nameByTarget.TryGetValue(target, out string? name))
+            {
+                name = TryGetTargetName(paths[i].targetInfo.adapterId, paths[i].targetInfo.id, out var nm)
+                    ? nm.DevicePath : null;
+                nameByTarget[target] = name;
+            }
+
+            keys[i] = name;
+        }
+
+        DumpPaths("query QDC_ALL_PATHS", paths, keys);
 
         // Assign each wanted monitor to one path entry, each on a distinct GPU source so the
         // monitors extend rather than clone.
@@ -93,21 +109,40 @@ public sealed unsafe class WindowsDisplayService : IDisplayService
             else { chosen[pick] = m; applied.Add(m); }
         }
 
+        if (DebugEnabled)
+        {
+            for (int i = 0; i < n; i++)
+                if (chosen[i] is not null)
+                    Trace($"assigned {keys[i]} -> path[{i}] (source {paths[i].sourceInfo.id})");
+            foreach (var miss in missing)
+                Trace($"unplaced {miss.DevicePath} (no free source)");
+        }
+
+        CompleteEnabledMonitors(paths, chosen);
+
         if (applied.Count == 0)
             throw new InvalidOperationException(
                 "None of this profile's monitors are currently connected — refusing to disable every display.");
 
         const uint flags = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_SAVE_TO_DATABASE | SDC_ALLOW_CHANGES;
 
-        // Attempt the faithful restore (exact saved signal timings); if the driver rejects it,
-        // fall back to letting Windows re-derive each target mode from the saved refresh rate.
         var modes = BuildModes(paths, chosen, includeTargetModes: true);
-        if (SetConfig(paths, modes, flags) != ERROR_SUCCESS)
+        DumpPaths("submit (faithful)", paths, keys);
+        DumpModes(modes);
+        int err = SetConfig(paths, modes, flags);
+        Trace($"SetDisplayConfig(faithful) -> err={err}");
+
+        if (err != ERROR_SUCCESS)
         {
             modes = BuildModes(paths, chosen, includeTargetModes: false);
-            int err = SetConfig(paths, modes, flags | SDC_FORCE_MODE_ENUMERATION);
-            if (err != ERROR_SUCCESS) throw new DisplayException(Win32Error.Describe("SetDisplayConfig", err));
+            DumpPaths("submit (source-only + force re-enum)", paths, keys);
+            DumpModes(modes);
+            err = SetConfig(paths, modes, flags | SDC_FORCE_MODE_ENUMERATION);
+            Trace($"SetDisplayConfig(source-only + force) -> err={err}");
         }
+
+        if (err != ERROR_SUCCESS)
+            throw new DisplayException(Win32Error.Describe("SetDisplayConfig", err));
 
         return new ApplyResult(applied, missing);
     }
@@ -128,8 +163,8 @@ public sealed unsafe class WindowsDisplayService : IDisplayService
             before.Where(m => m.Active).Select(m => m.DevicePath), StringComparer.OrdinalIgnoreCase);
         var currentConfig = Snapshot().Monitors.ToDictionary(m => m.DevicePath, StringComparer.OrdinalIgnoreCase);
 
-        // Monitors the user is turning on win the available slots; they carry no saved mode, so the
-        // driver picks one at apply-time.
+        // Monitors the user is turning on win the available slots; they carry no saved mode, so Apply
+        // fills in each one's preferred resolution before handing the config to Windows.
         var enabling = toggle.Where(p => !activeNow.Contains(p))
             .Select(p => new MonitorConfig { DevicePath = p, FriendlyName = connected[p].FriendlyName })
             .ToList();
@@ -148,10 +183,16 @@ public sealed unsafe class WindowsDisplayService : IDisplayService
         int room = DisplayLimits.MaxActiveMonitors - enabling.Count;
         var autoOffPaths = staying.Skip(room).Select(m => m.DevicePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        var target = new List<MonitorConfig>(enabling);
-        target.AddRange(staying.Take(room));
+        // Staying monitors first so the assignment keeps them on their current GPU source; the
+        // enabled ones then take the free sources, instead of bumping a working monitor aside.
+        var target = new List<MonitorConfig>(staying.Take(room));
+        target.AddRange(enabling);
         if (target.Count == 0)
             throw new InvalidOperationException("Refusing to turn off every monitor.");
+
+        if (DebugEnabled)
+            Trace($"toggle: turning on [{string.Join(", ", enabling.Select(e => e.FriendlyName))}], " +
+                $"keeping [{string.Join(", ", staying.Take(room).Select(s => s.FriendlyName))}]");
 
         Apply(new Profile { Monitors = target });
 
@@ -223,6 +264,89 @@ public sealed unsafe class WindowsDisplayService : IDisplayService
     // A value-comparable identity for one adapter endpoint (source or target): its LUID plus id.
     private static (uint, int, uint) Key(LUID adapter, uint id) => (adapter.LowPart, adapter.HighPart, id);
 
+    private static readonly bool DebugEnabled =
+        Environment.GetEnvironmentVariable("MONI_DEBUG") is { } flag
+        && (flag == "1" || flag.Equals("true", StringComparison.OrdinalIgnoreCase));
+
+    // Diagnostic trace for the native display calls, enabled by setting MONI_DEBUG=1. Writes to stderr
+    // next to the normal error output so a failing call can be inspected.
+    private static void Trace(string message)
+    {
+        if (DebugEnabled) Console.Error.WriteLine($"moni[debug] {message}");
+    }
+
+    private static void DumpPaths(string label, DISPLAYCONFIG_PATH_INFO[] paths, string?[] keys)
+    {
+        if (!DebugEnabled) return;
+
+        Trace($"{label}: {paths.Length} path(s)");
+        for (int i = 0; i < paths.Length; i++)
+        {
+            var p = paths[i];
+            bool active = (p.flags & DISPLAYCONFIG_PATH_ACTIVE) != 0;
+            Trace($"  [{i}] {(active ? "ON " : "off")} " +
+                $"src {p.sourceInfo.adapterId.LowPart}:{p.sourceInfo.adapterId.HighPart}/{p.sourceInfo.id} mode={ModeIdx(p.sourceInfo.modeInfoIdx)} | " +
+                $"tgt {p.targetInfo.adapterId.LowPart}:{p.targetInfo.adapterId.HighPart}/{p.targetInfo.id} mode={ModeIdx(p.targetInfo.modeInfoIdx)} " +
+                $"avail={p.targetInfo.targetAvailable} tech={p.targetInfo.outputTechnology} | {keys[i] ?? "?"}");
+        }
+    }
+
+    private static void DumpModes(DISPLAYCONFIG_MODE_INFO[] modes)
+    {
+        if (!DebugEnabled) return;
+
+        Trace($"  modes: {modes.Length}");
+        for (int i = 0; i < modes.Length; i++)
+        {
+            var m = modes[i];
+            if (m.infoType == MODE_INFO_TYPE_SOURCE)
+            {
+                var s = m.u.sourceMode;
+                Trace($"    [{i}] source id={m.id} {s.width}x{s.height} pos=({s.position.x},{s.position.y}) fmt={s.pixelFormat}");
+            }
+            else
+            {
+                Trace($"    [{i}] target id={m.id} pixelRate={m.u.targetMode.targetVideoSignalInfo.pixelRate}");
+            }
+        }
+    }
+
+    private static string ModeIdx(uint idx) => idx == MODE_IDX_INVALID ? "INVALID" : $"{idx}";
+
+    // A monitor toggled on carries no saved mode, but CCD cannot activate a path that has no source
+    // mode (the 87 from a "bare" entry). Give each one its preferred resolution and signal, laid out
+    // to the right of the already-placed monitors so the desktop does not overlap.
+    private static void CompleteEnabledMonitors(DISPLAYCONFIG_PATH_INFO[] paths, MonitorConfig?[] chosen)
+    {
+        int rightEdge = 0;
+        foreach (var c in chosen)
+            if (c is { Width: > 0 } placed)
+                rightEdge = Math.Max(rightEdge, placed.X + (int)placed.Width);
+
+        for (int i = 0; i < chosen.Length; i++)
+        {
+            if (chosen[i] is not { Width: 0 } bare) continue;
+            if (!TryGetPreferredMode(paths[i].targetInfo.adapterId, paths[i].targetInfo.id, out var pref) || pref.Width == 0)
+                continue;
+
+            chosen[i] = new MonitorConfig
+            {
+                DevicePath = bare.DevicePath,
+                FriendlyName = bare.FriendlyName,
+                Width = pref.Width,
+                Height = pref.Height,
+                X = rightEdge,
+                Y = 0,
+                PixelFormat = 4,
+                RefreshNumerator = pref.Signal.VSyncNum,
+                RefreshDenominator = pref.Signal.VSyncDen,
+                Signal = pref.Signal,
+            };
+            Trace($"completed {bare.DevicePath} -> {pref.Width}x{pref.Height} at ({rightEdge},0)");
+            rightEdge += (int)pref.Width;
+        }
+    }
+
     // Enables the chosen monitors and disables the rest. Mutates paths in place; returns the modes.
     private static DISPLAYCONFIG_MODE_INFO[] BuildModes(
         DISPLAYCONFIG_PATH_INFO[] paths, MonitorConfig?[] chosen, bool includeTargetModes)
@@ -240,8 +364,8 @@ public sealed unsafe class WindowsDisplayService : IDisplayService
                 continue;
             }
 
-            // Bare monitor (toggled on without a saved mode): activate and let the driver enumerate
-            // a mode — the caller's SDC_FORCE_MODE_ENUMERATION fallback resolves it.
+            // Last resort: a monitor whose preferred mode could not be read still has no source mode.
+            // Activate the path and let the driver try; if it can't, SetDisplayConfig surfaces the error.
             if (m.Width == 0)
             {
                 paths[i].flags |= DISPLAYCONFIG_PATH_ACTIVE;
@@ -379,6 +503,28 @@ public sealed unsafe class WindowsDisplayService : IDisplayService
             pkt.edidManufactureId,
             pkt.edidProductCodeId,
             pkt.connectorInstance);
+        return true;
+    }
+
+    private readonly record struct PreferredMode(uint Width, uint Height, TargetSignal Signal);
+
+    private static bool TryGetPreferredMode(LUID adapter, uint targetId, out PreferredMode mode)
+    {
+        var pkt = default(DISPLAYCONFIG_TARGET_PREFERRED_MODE);
+        pkt.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_PREFERRED_MODE;
+        pkt.header.size = (uint)sizeof(DISPLAYCONFIG_TARGET_PREFERRED_MODE);
+        pkt.header.adapterId = adapter;
+        pkt.header.id = targetId;
+
+        int e = DisplayConfigGetDeviceInfo(&pkt);
+        if (e != ERROR_SUCCESS)
+        {
+            Trace($"preferred-mode query failed for target {targetId}: err={e}");
+            mode = default;
+            return false;
+        }
+
+        mode = new PreferredMode(pkt.width, pkt.height, ToSignal(pkt.targetMode.targetVideoSignalInfo));
         return true;
     }
 

@@ -23,6 +23,7 @@ internal static unsafe partial class NativeMethods
     public const uint MODE_INFO_TYPE_SOURCE = 1;
     public const uint MODE_INFO_TYPE_TARGET = 2;
     public const uint DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME = 2;
+    public const uint DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_PREFERRED_MODE = 3;
 
     public const int ERROR_SUCCESS = 0;
     public const int ERROR_INSUFFICIENT_BUFFER = 122;
@@ -46,4 +47,7 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport("user32.dll")]
     public static partial int DisplayConfigGetDeviceInfo(DISPLAYCONFIG_TARGET_DEVICE_NAME* requestPacket);
+
+    [LibraryImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")]
+    public static partial int DisplayConfigGetDeviceInfo(DISPLAYCONFIG_TARGET_PREFERRED_MODE* requestPacket);
 }

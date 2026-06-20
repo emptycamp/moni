@@ -75,11 +75,16 @@ internal sealed class MoniCommands(
         }
 
         Console.WriteLine($"Monitors ({status.Monitors.Count} connected):");
-        foreach (MonitorStatus monitor in status.Monitors)
+        for (int i = 0; i < status.Monitors.Count; i++)
         {
-            Console.WriteLine("  " + MonitorFormatter.Describe(monitor));
+            // The 1-based position is the id 'moni toggle' expects (see MonitorService.Toggle).
+            Console.WriteLine($"  {i + 1}. {MonitorFormatter.Describe(status.Monitors[i])}");
         }
     }
+
+    /// <summary>Alias for 'list'.</summary>
+    [Command("ls")]
+    public void Ls() => List();
 
     /// <summary>Delete a saved preset.</summary>
     /// <param name="name">Name of the preset to delete.</param>

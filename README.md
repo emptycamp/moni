@@ -41,6 +41,8 @@ Setting a new rule overwrites the previous one.
 Configure your displays in Settings → Display first, then `moni snapshot <name>`. Applying a preset
 disables every monitor not in it, and skips (with a warning) any preset monitor that isn't connected.
 
+Set `MONI_DEBUG=1` to trace the underlying display calls (handy when an operation fails).
+
 ## Architecture
 
 The solution follows a layered (onion) architecture; dependencies point inward only:

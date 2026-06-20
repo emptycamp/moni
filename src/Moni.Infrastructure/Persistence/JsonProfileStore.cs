@@ -82,6 +82,19 @@ public sealed class JsonProfileStore : IProfileStore
         return JsonSerializer.Deserialize(json, ProfileJsonContext.Default.DefaultRule);
     }
 
+    public bool DeleteDefault()
+    {
+        string path = GetDefaultRulePath();
+
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+
+        File.Delete(path);
+        return true;
+    }
+
     private string GetProfilePath(string name) => Path.Combine(_directory, name + ProfileFileExtension);
 
     private string GetDefaultRulePath() => Path.Combine(_directory, DefaultRuleFileName);

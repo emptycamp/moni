@@ -117,7 +117,8 @@ internal sealed class MoniCommands(
 
     /// <summary>
     /// With no arguments, evaluate the saved default rule and apply the chosen preset. With arguments,
-    /// set the rule, e.g. 'moni default count:<6 work solo' (only the 'count' key is supported).
+    /// set the rule, e.g. 'moni default count:<6 work solo' (only the 'count' key is supported), which
+    /// also installs a startup task so the rule is re-applied at every boot (prompts for elevation).
     /// </summary>
     /// <param name="rule">Condition as 'key:operator+number', e.g. 'count:<6'. Omit to evaluate.</param>
     /// <param name="trueProfile">Preset to apply when the condition holds.</param>
@@ -140,14 +141,29 @@ internal sealed class MoniCommands(
         }
         else
         {
-            DefaultRuleUpdate update = defaultRules.Set(rule, trueProfile, falseProfile);
+            string executablePath = Environment.ProcessPath
+                ?? throw new UsageException("could not determine the moni executable path");
+
+            DefaultRuleUpdate update = defaultRules.Set(rule, trueProfile, falseProfile, executablePath);
 
             Console.WriteLine($"Default rule saved: {update.Rule.Describe()}");
+            Console.WriteLine("Startup task installed: 'moni default' will run at every boot.");
             foreach (string profileName in update.MissingProfiles)
             {
                 Console.WriteLine($"  note: profile '{profileName}' does not exist yet.");
             }
         }
+    }
+
+    /// <summary>Remove the saved default rule and its startup task (prompts for elevation if needed).</summary>
+    [Command("default remove")]
+    public void DefaultRemove()
+    {
+        DefaultRemoval removal = defaultRules.Remove();
+
+        Console.WriteLine(removal.RuleRemoved ? "Removed the default rule." : "No default rule was set.");
+        Console.WriteLine(
+            removal.StartupTaskRemoved ? "Removed the startup task." : "No startup task was installed.");
     }
 
     private static void ShowApplied(string name, ApplyResult result)

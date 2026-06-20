@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Adapters that implement the domain ports against the outside world: the Windows CCD API and
+       the JSON files on disk. Depends on Domain only. -->
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Moni.Domain/Moni.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

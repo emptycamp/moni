@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The core: entities, value objects, domain rules, and the ports the outer layers implement.
+       Depends on nothing — this is the centre of the dependency graph. -->
+
+</Project>

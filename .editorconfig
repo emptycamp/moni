@@ -1,0 +1,35 @@
+# EditorConfig — https://editorconfig.org
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{csproj,props,targets,slnx,json,yml,yaml}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.cs]
+# Namespaces mirror the folder layout and are file-scoped to keep nesting flat.
+csharp_style_namespace_declarations = file_scoped:warning
+
+# Usings: System.* first, kept in one group.
+dotnet_sort_system_directives_first = true
+dotnet_separate_import_directive_groups = false
+
+# This codebase never qualifies members with 'this.'.
+dotnet_style_qualification_for_field = false:warning
+dotnet_style_qualification_for_property = false:warning
+dotnet_style_qualification_for_method = false:warning
+dotnet_style_qualification_for_event = false:warning
+
+# 'var' is used for obvious local types (notably the interop code) and explicit types elsewhere;
+# neither is enforced, so both can coexist where each reads best.
+dotnet_diagnostic.IDE0007.severity = none
+dotnet_diagnostic.IDE0008.severity = none
